@@ -33,6 +33,50 @@ services:
     entrypoint: ["/bin/sh", "/init.sh"]
     volumes:
       - ./minio-init/init.sh:/init.sh:ro
+
+    networks:
+      - lakehouse
+
+  spark-master:
+    build: ./spark
+
+    image: asvsp-spark:4.0.2
+    container_name: asvsp-spark-master
+    command: /opt/spark/bin/spark-class org.apache.spark.deploy.master.Master --host spark-master
+    environment:
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
+    ports:
+      - "8080:8080"   # Spark master UI
+      - "7077:7077"
+    volumes:
+      - ./spark/jobs:/opt/jobs
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'echo > /dev/tcp/localhost/8080'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    mem_limit: 1g
+    networks:
+      - lakehouse
+
+  spark-worker:
+    image: asvsp-spark:4.0.2
+    container_name: asvsp-spark-worker
+    command: /opt/spark/bin/spark-class org.apache.spark.deploy.worker.Worker spark://spark-master:7077
+    environment:
+      SPARK_WORKER_CORES: 2
+      SPARK_WORKER_MEMORY: 2g
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
+    ports:
+      - "8081:8081"   # worker UI
+    depends_on:
+      spark-master:
+        condition: service_healthy
+    restart: unless-stopped
+    mem_limit: 3g
     networks:
       - lakehouse
 
